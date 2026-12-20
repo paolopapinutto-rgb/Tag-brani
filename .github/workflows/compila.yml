@@ -1,0 +1,78 @@
+name: Compila Tag Brani
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14          # Apple Silicon (arm64)
+            nome: TagBrani-Mac-AppleSilicon
+          - os: windows-latest
+            nome: TagBrani-Windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installa componenti
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Prova rapida
+        run: python -c "import tag_brani, bordero, copertina, cerca_copertine, stampa; print('ok')"
+      - name: Compila (PyInstaller)
+        shell: bash
+        run: |
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          EXTRA=""; [ "$RUNNER_OS" = "macOS" ] && EXTRA="--osx-bundle-identifier it.tagbrani.app --target-arch arm64"
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name TagBrani \
+            --icon icona.ico --add-data "icona.ico${SEP}." $EXTRA \
+            --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab \
+            --hidden-import sklearn.utils._typedefs --hidden-import sklearn.neighbors._partition_nodes \
+            TagBrani.pyw
+      - name: Impacchetta Mac
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --deep -s - dist/TagBrani.app
+          cd dist && ditto -c -k --keepParent TagBrani.app ../${{ matrix.nome }}.zip
+      - name: Impacchetta Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/TagBrani -DestinationPath ${{ matrix.nome }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nome }}
+          path: ${{ matrix.nome }}.zip
+
+  rilascio:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Pubblica nella pagina "Ultima versione"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ultima
+          name: Tag Brani - ultima versione
+          prerelease: false
+          make_latest: true
+          body: |
+            Scarica il file per il tuo computer:
+            - **TagBrani-Mac-AppleSilicon.zip**: Mac M1/M2/M3/M4. Aprilo, trascina TagBrani.app in Applicazioni, la prima volta clic destro > Apri.
+            - **TagBrani-Windows.zip**: estrai la cartella e avvia TagBrani.exe.
+          files: |
+            TagBrani-Mac-AppleSilicon.zip
+            TagBrani-Windows.zip

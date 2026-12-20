@@ -1,0 +1,6 @@
+mutagen
+librosa
+soundfile
+imageio-ffmpeg
+reportlab
+pillow
