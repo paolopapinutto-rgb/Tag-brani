@@ -202,12 +202,10 @@ class App:
         top = ttk.Frame(main)
         top.pack(fill="x")
         ttk.Label(top, text="♫  Tag Brani", style="Titolo.TLabel").pack(side="left")
-        ttk.Label(top, text="BPM, genere, copertine e stampa",
+        ttk.Label(top, text="Versione %s" % VERSIONE,
                   style="Muto.TLabel").pack(side="left", padx=(16, 0), pady=(10, 0))
         self.b_agg = ttk.Button(top, text="Aggiornamenti", style="Piccolo.TButton")
-        self.b_agg.pack(side="right", pady=(8, 0))
-        ttk.Label(top, text="Versione %s" % VERSIONE,
-                  style="Muto.TLabel").pack(side="right", padx=(0, 10), pady=(10, 0))
+        self.b_agg.pack(side="right", padx=(10, 0))
 
         # card cartella + opzioni
         card = ttk.Frame(main, style="Card.TFrame", padding=16)
