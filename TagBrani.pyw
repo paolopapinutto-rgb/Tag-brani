@@ -14,6 +14,7 @@ import bordero  # noqa: E402
 import copertina  # noqa: E402
 import cerca_copertine  # noqa: E402
 import stampa  # noqa: E402
+from versione import VERSIONE, PAGINA_DOWNLOAD  # noqa: E402
 import json
 import subprocess
 import webbrowser
@@ -165,7 +166,7 @@ def applica_tema(root):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Tag Brani — BPM e Genere")
+        root.title("Tag Brani %s — BPM e Genere" % VERSIONE)
         root.geometry("1120x720")
         root.minsize(900, 560)
         applica_tema(root)
@@ -201,6 +202,9 @@ class App:
         ttk.Label(top, text="♫  Tag Brani", style="Titolo.TLabel").pack(side="left")
         ttk.Label(top, text="BPM, genere, copertine e stampa",
                   style="Muto.TLabel").pack(side="left", padx=(16, 0), pady=(10, 0))
+        ver = ttk.Label(top, text="Versione %s" % VERSIONE, style="Muto.TLabel", cursor="hand2")
+        ver.pack(side="right", pady=(10, 0))
+        ver.bind("<Button-1>", lambda e: webbrowser.open(PAGINA_DOWNLOAD))
 
         # card cartella + opzioni
         card = ttk.Frame(main, style="Card.TFrame", padding=16)
@@ -1183,7 +1187,12 @@ class SceltaOnline:
 
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--prova-bpm":   # verifica rapida dell'exe
-        print(motore.calcola_bpm(sys.argv[2]))
+        bpm = motore.calcola_bpm(sys.argv[2])
+        if len(sys.argv) > 3:   # l'app senza console non puo' stampare: scrive in un file
+            with open(sys.argv[3], "w", encoding="utf-8") as f:
+                f.write(str(bpm))
+        else:
+            print(bpm)
         return
     root = tk.Tk()
     ico = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icona.ico")

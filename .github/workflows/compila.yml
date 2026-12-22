@@ -1,13 +1,15 @@
 name: Compila Tag Brani
 
+# Ogni pull request compila e prova gli installatori.
+# Su main, se la versione in versione.py non e' ancora uscita, la pubblica come release.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -16,15 +18,21 @@ jobs:
       matrix:
         include:
           - os: macos-latest      # Apple Silicon (arm64)
-            nome: TagBrani-Mac-AppleSilicon
+            file: TagBrani-Mac-AppleSilicon.dmg
           - os: windows-latest
-            nome: TagBrani-Windows
+            file: TagBrani-Windows-Setup.exe
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Leggi la versione
+        shell: bash
+        run: |
+          echo "VERSIONE=$(python -c 'from versione import VERSIONE; print(VERSIONE)' | tr -d '\r')" >> "$GITHUB_ENV"
+          python installa/note_rilascio.py > /dev/null
       - name: Installa componenti
         run: |
           python -m pip install --upgrade pip
@@ -41,38 +49,135 @@ jobs:
             --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab --collect-data certifi \
             --hidden-import sklearn.utils._typedefs --hidden-import sklearn.neighbors._partition_nodes \
             TagBrani.pyw
-      - name: Impacchetta Mac
+      - name: Crea il brano di prova (120 BPM)
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import numpy as np, soundfile as sf
+          sr = 44100
+          y = np.zeros(sr * 30)
+          t = np.arange(int(sr * 0.05)) / sr
+          colpo = np.sin(2 * np.pi * 100 * t) * np.exp(-t * 60)
+          for i in range(60):
+              k = int(i * 0.5 * sr)
+              y[k:k + len(colpo)] += colpo
+          sf.write("prova.wav", y, sr)
+          EOF
+
+      - name: Crea il .dmg (Mac)
         if: runner.os == 'macOS'
         run: |
+          plutil -replace CFBundleShortVersionString -string "$VERSIONE" dist/TagBrani.app/Contents/Info.plist
+          plutil -replace CFBundleVersion -string "$VERSIONE" dist/TagBrani.app/Contents/Info.plist
           codesign --force --deep -s - dist/TagBrani.app
-          cd dist && ditto -c -k --keepParent TagBrani.app ../${{ matrix.nome }}.zip
-      - name: Impacchetta Windows
+          mkdir dmg
+          ditto dist/TagBrani.app dmg/TagBrani.app
+          ln -s /Applications dmg/Applications
+          # hdiutil a volte trova il disco occupato: riprova
+          for n in 1 2 3; do
+            hdiutil create -volname "Tag Brani" -srcfolder dmg -ov -format UDZO "${{ matrix.file }}" && break
+            [ $n = 3 ] && exit 1
+            sleep 10
+          done
+      - name: Prova il .dmg (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir monta
+          hdiutil attach "${{ matrix.file }}" -mountpoint "$PWD/monta" -nobrowse
+          test -L monta/Applications
+          ditto monta/TagBrani.app /Applications/TagBrani.app
+          hdiutil detach "$PWD/monta"
+          codesign --verify --deep --strict /Applications/TagBrani.app
+          APP=/Applications/TagBrani.app/Contents/MacOS/TagBrani
+          "$APP" --prova-bpm "$PWD/prova.wav" "$PWD/bpm.txt"
+          python -c "b = float(open('bpm.txt').read()); print('BPM', b); assert abs(b - 120) < 2"
+          "$APP" & PID=$!
+          sleep 20
+          kill -0 $PID
+          screencapture -x schermata.png || true
+          kill $PID
+
+      - name: Crea il setup (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/TagBrani -DestinationPath ${{ matrix.nome }}.zip
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersione=$env:VERSIONE" installa\TagBrani.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Prova il setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Installa {
+            $p = Start-Process ".\${{ matrix.file }}" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup: codice $($p.ExitCode)" }
+          }
+          Installa
+          Installa   # seconda volta: prova l'aggiornamento
+          $dir = "$env:LOCALAPPDATA\Programs\Tag Brani"
+          $exe = "$dir\TagBrani.exe"
+          $icona = Join-Path ([Environment]::GetFolderPath("Desktop")) "Tag Brani.lnk"
+          if (-not (Test-Path $exe)) { throw "Programma non installato" }
+          if (-not (Test-Path $icona)) { throw "Manca l'icona sul desktop" }
+
+          $p = Start-Process $exe "--prova-bpm `"$PWD\prova.wav`" `"$PWD\bpm.txt`"" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "La prova BPM non finisce" }
+          python -c "b = float(open('bpm.txt').read()); print('BPM', b); assert abs(b - 120) < 2"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          $p = Start-Process $icona -PassThru
+          Start-Sleep 20
+          $w = Get-Process TagBrani
+          "Finestra: $($w.MainWindowTitle)"
+          if ("$($w.MainWindowTitle)" -notlike "*$env:VERSIONE*") { throw "La finestra non si apre" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object Drawing.Bitmap $r.Width, $r.Height
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$PWD\schermata.png")
+          $w | Stop-Process -Force
+          Start-Sleep 3
+
+          Start-Process "$dir\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+          Start-Sleep 5
+          if (Test-Path $exe) { throw "La disinstallazione ha lasciato il programma" }
+          if (Test-Path $icona) { throw "La disinstallazione ha lasciato l'icona" }
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.nome }}
-          path: ${{ matrix.nome }}.zip
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: schermata-${{ runner.os }}
+          path: schermata.png
+          if-no-files-found: ignore
 
   rilascio:
     needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: TagBrani-*
+          path: file
           merge-multiple: true
-      - name: Pubblica nella pagina "Ultima versione"
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ultima
-          name: Tag Brani - ultima versione
-          prerelease: false
-          make_latest: true
-          body: |
-            Scarica il file per il tuo computer:
-            - **TagBrani-Mac-AppleSilicon.zip**: Mac M1/M2/M3/M4. Aprilo, trascina TagBrani.app in Applicazioni, la prima volta clic destro > Apri.
-            - **TagBrani-Windows.zip**: estrai la cartella e avvia TagBrani.exe.
-          files: |
-            TagBrani-Mac-AppleSilicon.zip
-            TagBrani-Windows.zip
+      - name: Pubblica la versione, se e' nuova
+        run: |
+          V=$(python3 -c 'from versione import VERSIONE; print(VERSIONE)')
+          if gh release view "v$V" > /dev/null 2>&1; then
+            echo "La versione $V e' gia' pubblicata: per una nuova release aggiorna versione.py e NOVITA.md."
+            exit 0
+          fi
+          python3 installa/note_rilascio.py > note.md
+          gh release create "v$V" file/* --target "$GITHUB_SHA" --title "Tag Brani $V" --notes-file note.md --latest

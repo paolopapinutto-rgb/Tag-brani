@@ -6,7 +6,11 @@ import time
 import urllib.parse
 import urllib.request
 
-UA = "TagBrani/1.0 +https://claude.ai"
+from versione import VERSIONE
+
+UA = "TagBrani/%s +https://github.com/paolopapinutto-rgb/tag-brani" % VERSIONE
+
+
 def cartella_config():
     import sys
     if os.name == "nt":
