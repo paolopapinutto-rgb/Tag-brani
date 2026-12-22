@@ -3,3 +3,5 @@ dist/
 build/
 *.spec
 .venv*/
+*.dmg
+*-Setup.exe

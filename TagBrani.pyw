@@ -14,6 +14,8 @@ import bordero  # noqa: E402
 import copertina  # noqa: E402
 import cerca_copertine  # noqa: E402
 import stampa  # noqa: E402
+import aggiorna  # noqa: E402
+from versione import VERSIONE, PAGINA_DOWNLOAD  # noqa: E402
 import json
 import subprocess
 import webbrowser
@@ -165,7 +167,7 @@ def applica_tema(root):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Tag Brani — BPM e Genere")
+        root.title("Tag Brani %s — BPM e Genere" % VERSIONE)
         root.geometry("1120x720")
         root.minsize(900, 560)
         applica_tema(root)
@@ -189,6 +191,7 @@ class App:
 
         self._costruisci()
         self.root.after(100, self._leggi_coda)
+        self.aggiornamenti = Aggiornamenti(self)
 
     # ---------------------------------------------------------- layout
     def _costruisci(self):
@@ -199,8 +202,10 @@ class App:
         top = ttk.Frame(main)
         top.pack(fill="x")
         ttk.Label(top, text="♫  Tag Brani", style="Titolo.TLabel").pack(side="left")
-        ttk.Label(top, text="BPM, genere, copertine e stampa",
+        ttk.Label(top, text="Versione %s" % VERSIONE,
                   style="Muto.TLabel").pack(side="left", padx=(16, 0), pady=(10, 0))
+        self.b_agg = ttk.Button(top, text="Aggiornamenti", style="Piccolo.TButton")
+        self.b_agg.pack(side="right", padx=(10, 0))
 
         # card cartella + opzioni
         card = ttk.Frame(main, style="Card.TFrame", padding=16)
@@ -822,6 +827,95 @@ class App:
         self.root.after(100, self._leggi_coda)
 
 
+class Aggiornamenti:
+    """Pulsante Aggiornamenti: controlla all'avvio, poi scarica, installa e riavvia."""
+
+    def __init__(self, app):
+        self.app = app
+        self.info = None
+        self.coda = queue.Queue()
+        app.b_agg.configure(command=self.clic)
+        self._avvia(self._controlla_bg, False)
+        app.root.after(200, self._leggi)
+
+    def _avvia(self, funzione, *args):
+        self.app.b_agg.configure(state="disabled")
+        threading.Thread(target=funzione, args=args, daemon=True).start()
+
+    def _controlla_bg(self, richiesto):
+        if not richiesto:
+            aggiorna.pulisci()
+        try:
+            self.coda.put(("trovato", aggiorna.controlla(), richiesto))
+        except Exception as e:
+            self.coda.put(("errore", cerca_copertine.spiega_errore(e), richiesto))
+
+    def _installa_bg(self, info):
+        try:
+            tot = max(info["dimensione"], 1)
+            file = aggiorna.scarica(info, lambda n: self.coda.put(("avanza", n * 100 // tot)))
+            self.coda.put(("installa",))
+            aggiorna.installa(file)
+            self.coda.put(("chiudi",))
+        except Exception as e:
+            self.coda.put(("errore", cerca_copertine.spiega_errore(e), True))
+
+    def clic(self):
+        if not self.info:
+            self.app.b_agg.configure(text="Controllo…")
+            self._avvia(self._controlla_bg, True)
+            return
+        v = self.info["versione"]
+        if not self.info["url"] or not aggiorna.installabile():
+            messagebox.showinfo("Tag Brani", "La versione %s è pronta.\n\nQui non posso installarla da solo: "
+                                "si apre la pagina per scaricarla." % v)
+            webbrowser.open(PAGINA_DOWNLOAD)
+            return
+        if self.app.lavoro and self.app.lavoro.is_alive():
+            messagebox.showinfo("Tag Brani", "Aspetta la fine del lavoro in corso, poi aggiorna.")
+            return
+        testo = "Installo la versione %s?\n\nIl programma si chiude e si riapre da solo." % v
+        n = sum(1 for d in self.app.dati.values() if self.app._cambiato(d))
+        if n:
+            testo += "\n\nAttenzione: %d brani hanno modifiche non ancora scritte nei file, che andranno perse." % n
+        if messagebox.askyesno("Tag Brani", testo):
+            self.app._occupato(True)
+            self.app.b_stop.configure(state="disabled")
+            self._avvia(self._installa_bg, self.info)
+
+    def _mostra(self):
+        if self.info:
+            self.app.b_agg.configure(text="Aggiorna alla %s" % self.info["versione"],
+                                     style="Verde.TButton", state="normal")
+        else:
+            self.app.b_agg.configure(text="Aggiornamenti", state="normal")
+
+    def _leggi(self):
+        try:
+            while True:
+                m = self.coda.get_nowait()
+                if m[0] == "trovato":
+                    self.info = m[1]
+                    self._mostra()
+                    if m[2] and not self.info:
+                        messagebox.showinfo("Tag Brani", "Hai già l'ultima versione (%s)." % VERSIONE)
+                elif m[0] == "avanza":
+                    self.app.b_agg.configure(text="Scarico… %d%%" % m[1])
+                elif m[0] == "installa":
+                    self.app.b_agg.configure(text="Installo…")
+                elif m[0] == "chiudi":
+                    self.app.root.destroy()
+                    os._exit(0)
+                elif m[0] == "errore":
+                    self._mostra()
+                    if m[2]:   # all'avvio, senza Internet, non disturba
+                        self.app._occupato(bool(self.app.lavoro and self.app.lavoro.is_alive()))
+                        messagebox.showerror("Tag Brani", "Aggiornamento non riuscito: " + m[1])
+        except queue.Empty:
+            pass
+        self.app.root.after(200, self._leggi)
+
+
 class Stampa:
     """Finestra Stampa: copertine CD/DVD in vari formati e borderò."""
 
@@ -1183,7 +1277,15 @@ class SceltaOnline:
 
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--prova-bpm":   # verifica rapida dell'exe
-        print(motore.calcola_bpm(sys.argv[2]))
+        bpm = motore.calcola_bpm(sys.argv[2])
+        if len(sys.argv) > 3:   # l'app senza console non puo' stampare: scrive in un file
+            with open(sys.argv[3], "w", encoding="utf-8") as f:
+                f.write(str(bpm))
+        else:
+            print(bpm)
+        return
+    if len(sys.argv) > 2 and sys.argv[1] == "--prova-aggiorna":   # installa un file gia' scaricato
+        aggiorna.installa(sys.argv[2])
         return
     root = tk.Tk()
     ico = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icona.ico")
