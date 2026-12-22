@@ -244,7 +244,12 @@ def genere_musicbrainz(artista, titolo):
             time.sleep(attesa)
         _ultima_richiesta[0] = time.time()
         req = urllib.request.Request(url, headers={"User-Agent": "TagBrani/1.0 ( locale )"})
-        with urllib.request.urlopen(req, timeout=15) as r:
+        try:
+            from cerca_copertine import contesto_ssl
+            ctx = contesto_ssl()
+        except Exception:
+            ctx = None
+        with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
             return json.loads(r.read().decode("utf-8"))
     def migliore(entita):
         voci = entita.get("genres") or entita.get("tags") or []

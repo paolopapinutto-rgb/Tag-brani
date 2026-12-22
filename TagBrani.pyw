@@ -1068,14 +1068,19 @@ class SceltaOnline:
         art, tit, tok = self.v_art.get().strip(), self.v_tit.get().strip(), self.v_tok.get().strip()
 
         def lavoro():
-            trovate, avviso = [], ""
+            trovate, avvisi = [], []
+            if tok:
+                try:
+                    trovate += cerca_copertine.discogs(art, tit, tok)
+                except Exception as e:
+                    avvisi.append(str(e))
+            else:
+                avvisi.append("Manca il token Discogs: inseriscilo qui sopra e premi Salva.")
             try:
-                trovate += cerca_copertine.discogs(art, tit, tok)
+                trovate += cerca_copertine.cover_art_archive(art, tit)
             except Exception as e:
-                avviso = str(e)
-            if not tok:
-                avviso = "Senza token Discogs cerco solo su Cover Art Archive."
-            trovate += cerca_copertine.cover_art_archive(art, tit)
+                avvisi.append(str(e))
+            avviso = "  ".join(avvisi)
             self.coda.put(("lista", gen, trovate, avviso))
             for i, r in enumerate(trovate):
                 if gen != self.gen:

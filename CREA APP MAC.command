@@ -28,14 +28,14 @@ echo " 1/3  Preparo l'ambiente e installo i componenti (qualche minuto)..."
 "$PY" -m venv .venv-build || exit 1
 source .venv-build/bin/activate
 python -m pip install --upgrade pip >/dev/null
-python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow pyinstaller || { echo " Errore nell'installazione."; read -r; exit 1; }
+python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow certifi pyinstaller || { echo " Errore nell'installazione."; read -r; exit 1; }
 
 echo
 echo " 2/3  Creo l'app (5-10 minuti)..."
 python -m PyInstaller --noconfirm --clean --windowed --onedir --name TagBrani \
   --icon icona.ico --add-data "icona.ico:." \
   --osx-bundle-identifier it.tagbrani.app \
-  --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab \
+  --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab --collect-data certifi \
   --hidden-import sklearn.utils._typedefs --hidden-import sklearn.neighbors._partition_nodes \
   TagBrani.pyw || { echo " Errore: manda uno screenshot di questa finestra."; read -r; exit 1; }
 

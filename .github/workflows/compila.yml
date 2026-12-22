@@ -38,7 +38,7 @@ jobs:
           EXTRA=""; [ "$RUNNER_OS" = "macOS" ] && EXTRA="--osx-bundle-identifier it.tagbrani.app --target-arch arm64"
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name TagBrani \
             --icon icona.ico --add-data "icona.ico${SEP}." $EXTRA \
-            --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab \
+            --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab --collect-data certifi \
             --hidden-import sklearn.utils._typedefs --hidden-import sklearn.neighbors._partition_nodes \
             TagBrani.pyw
       - name: Impacchetta Mac

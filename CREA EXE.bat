@@ -13,13 +13,13 @@ if errorlevel 1 (
   exit /b
 )
 echo  1/3  Installo i componenti (qualche minuto la prima volta)...
-python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow pyinstaller
+python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow certifi pyinstaller
 if errorlevel 1 goto errore
 echo.
 echo  2/3  Creo l'exe (5-10 minuti, non chiudere questa finestra)...
 python -m PyInstaller --noconfirm --clean --windowed --onedir --name TagBrani ^
   --icon icona.ico --add-data "icona.ico;." ^
-  --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab ^
+  --collect-all librosa --collect-all imageio_ffmpeg --collect-data reportlab --collect-data certifi ^
   --hidden-import sklearn.utils._typedefs --hidden-import sklearn.neighbors._partition_nodes ^
   TagBrani.pyw
 if errorlevel 1 goto errore

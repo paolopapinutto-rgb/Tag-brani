@@ -11,6 +11,6 @@ if [ -z "$PY" ]; then
 fi
 if [ ! -d .venv ]; then
   echo " Prima volta: installo i componenti..."
-  "$PY" -m venv .venv && .venv/bin/python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow
+  "$PY" -m venv .venv && .venv/bin/python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow certifi
 fi
 .venv/bin/python TagBrani.pyw "$@"

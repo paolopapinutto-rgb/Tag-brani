@@ -4,3 +4,4 @@ soundfile
 imageio-ffmpeg
 reportlab
 pillow
+certifi

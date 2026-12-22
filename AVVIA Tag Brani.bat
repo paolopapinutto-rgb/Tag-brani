@@ -12,9 +12,9 @@ if errorlevel 1 (
   pause
   exit /b
 )
-python -c "import mutagen, librosa, imageio_ffmpeg, reportlab, PIL" 2>nul
+python -c "import mutagen, librosa, imageio_ffmpeg, reportlab, PIL, certifi" 2>nul
 if errorlevel 1 (
   echo  Prima volta: installo i componenti necessari, attendi un paio di minuti...
-  python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow
+  python -m pip install --upgrade mutagen librosa soundfile imageio-ffmpeg reportlab pillow certifi
 )
 start "" pythonw "%~dp0TagBrani.pyw" %1
