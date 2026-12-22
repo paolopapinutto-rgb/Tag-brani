@@ -48,3 +48,18 @@ Name: "{autodesktop}\Tag Brani"; Filename: "{app}\TagBrani.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{app}\TagBrani.exe"; Description: "{cm:LaunchProgram,Tag Brani}"; Flags: nowait postinstall skipifsilent
+; aggiornamento dal pulsante nel programma: riapre la versione nuova
+Filename: "{app}\TagBrani.exe"; Flags: nowait; Check: Aggiornamento
+
+[Code]
+function Aggiornamento: Boolean;
+begin
+  Result := ExpandConstant('{param:AGGIORNA|0}') = '1';
+end;
+
+function InitializeSetup: Boolean;
+begin
+  if Aggiornamento then
+    Sleep(3000);   // lascia chiudere la versione vecchia
+  Result := True;
+end;

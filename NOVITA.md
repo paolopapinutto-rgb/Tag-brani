@@ -10,4 +10,4 @@ Prima versione stabile.
 - **Stampa a grandezza reale**: jewel case, slim, bustina, DVD, etichetta del disco e borderò A4 in PDF.
 - **Memoria dei brani già analizzati**, anteprima della copertina al passaggio del mouse e ricerca nelle sottocartelle.
 - **Installazione normale**: programma di installazione per Windows con icona sul desktop e file .dmg per Mac.
-- Il numero di versione è visibile in alto nella finestra: un clic apre la pagina per scaricare l'ultima versione.
+- **Aggiornamenti dal programma**: all'avvio controlla se c'è una versione nuova. Il pulsante in alto a destra la scarica, la installa e riapre il programma.

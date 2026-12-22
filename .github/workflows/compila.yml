@@ -38,7 +38,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
       - name: Prova rapida
-        run: python -c "import tag_brani, bordero, copertina, cerca_copertine, stampa; print('ok')"
+        run: python -c "import tag_brani, bordero, copertina, cerca_copertine, stampa, aggiorna; print('ok')"
       - name: Compila (PyInstaller)
         shell: bash
         run: |
@@ -96,6 +96,15 @@ jobs:
           kill -0 $PID
           screencapture -x schermata.png || true
           kill $PID
+          # aggiornamento: l'app si sostituisce con quella del .dmg e si riapre
+          touch /Applications/TagBrani.app/Contents/Resources/vecchia.txt
+          "$APP" --prova-aggiorna "$PWD/${{ matrix.file }}"
+          sleep 30
+          test ! -e /Applications/TagBrani.app/Contents/Resources/vecchia.txt
+          test ! -e /Applications/.TagBrani-vecchia.app
+          codesign --verify --deep --strict /Applications/TagBrani.app
+          pgrep -f "$APP"
+          pkill -f "$APP"
 
       - name: Crea il setup (Windows)
         if: runner.os == 'Windows'
@@ -137,6 +146,20 @@ jobs:
           $b = New-Object Drawing.Bitmap $r.Width, $r.Height
           [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
           $b.Save("$PWD\schermata.png")
+          $w | Stop-Process -Force
+          Start-Sleep 3
+
+          # aggiornamento: il programma lancia il setup, si chiude e si riapre
+          Set-Content "$dir\_internal\vecchia.txt" "x"
+          Start-Process $exe "--prova-aggiorna `"$PWD\${{ matrix.file }}`""
+          $w = $null
+          foreach ($n in 1..36) {
+            Start-Sleep 5
+            $w = Get-Process TagBrani -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*$env:VERSIONE*" }
+            if ($w) { break }
+          }
+          if (-not $w) { throw "Dopo l'aggiornamento il programma non si riapre" }
+          if (Test-Path "$dir\_internal\vecchia.txt") { throw "L'aggiornamento non ha sostituito i file" }
           $w | Stop-Process -Force
           Start-Sleep 3
 
