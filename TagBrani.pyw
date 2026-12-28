@@ -3,6 +3,7 @@
 import csv
 import os
 import queue
+import re
 import sys
 import threading
 import tkinter as tk
@@ -916,6 +917,35 @@ class Aggiornamenti:
         self.app.root.after(200, self._leggi)
 
 
+UN_DISCO = "Un solo CD"
+
+
+def dividi(n, k):
+    """Divide n brani in k CD il piu' possibile uguali."""
+    return [n // k + (i < n % k) for i in range(k)]
+
+
+def testo_dischi(dischi):
+    return "%d CD: %s" % (len(dischi), " + ".join(map(str, dischi)))
+
+
+def leggi_dischi(testo, n):
+    """Da "2 CD: 11 + 11", "11+11" o "2 CD" ai brani di ogni disco. None = un solo disco."""
+    testo = testo.strip()
+    m = re.fullmatch(r"(\d+)\s*(?:cd|dischi)", testo, re.I)
+    if m:
+        k = int(m.group(1))
+        dischi = dividi(n, k) if 0 < k <= n else [0]
+    elif testo in ("", UN_DISCO):
+        return None
+    else:
+        dischi = [int(v) for v in re.findall(r"\d+", testo.split(":")[-1])]
+    if sum(dischi) != n or 0 in dischi:
+        raise ValueError("I brani da stampare sono %d: scrivi quanti ce ne sono in ogni CD, "
+                         "per esempio %s." % (n, " + ".join(map(str, dividi(n, 2)))))
+    return dischi if len(dischi) > 1 else None
+
+
 class Stampa:
     """Finestra Stampa: copertine CD/DVD in vari formati e borderò."""
 
@@ -953,6 +983,11 @@ class Stampa:
             anchor="w", pady=(8, 2))
         e2 = ttk.Entry(sx, textvariable=self.sotto)
         e2.pack(fill="x")
+        ttk.Label(sx, text="CD dell'album (quanti brani in ognuno, puoi scriverlo tu)",
+                  style="CardMuto.TLabel").pack(anchor="w", pady=(8, 2))
+        self.dischi = tk.StringVar()
+        self.c_dischi = ttk.Combobox(sx, textvariable=self.dischi)
+        self.c_dischi.pack(fill="x")
         for e in (e1, e2):
             e.bind("<KeyRelease>", lambda ev: self._rimanda())
 
@@ -975,9 +1010,11 @@ class Stampa:
         ttk.Label(dx, text="Brani in scaletta", style="Card.TLabel", font=(FONT, 11, "bold")).pack(
             anchor="w", pady=(12, 0))
         ttk.Radiobutton(dx, text="Solo i %d selezionati" % len(sel), variable=self.ambito, value="sel",
+                        command=self.proponi_dischi,
                         state="normal" if sel else "disabled").pack(anchor="w", pady=(6, 0))
         ttk.Radiobutton(dx, text="Tutti i %d brani (nell'ordine della tabella)" % len(app.dati),
-                        variable=self.ambito, value="tutti").pack(anchor="w", pady=(6, 0))
+                        variable=self.ambito, value="tutti",
+                        command=self.proponi_dischi).pack(anchor="w", pady=(6, 0))
 
         bt = ttk.Frame(fr)
         bt.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0))
@@ -987,8 +1024,32 @@ class Stampa:
         ttk.Button(bt, text="🖨  Crea PDF", style="Accento.TButton", command=self.crea).pack(
             side="right", padx=(0, 10))
         self._job = None
+        self.proponi_dischi()
         self.aggiorna()
         w.grab_set()
+
+    def _brani(self):
+        """Brani da stampare; se l'album ha piu' CD riconosciuti li mette in ordine di disco."""
+        app = self.app
+        ids = self.sel if self.ambito.get() == "sel" else list(app.tree.get_children())
+        brani = [dict(app.dati[i]) for i in ids if not app.dati[i]["stato"].startswith("errore")]
+        # oltre 200 brani non e' un album: inutile rileggere tutti i file
+        numeri = motore.numeri_disco([b["percorso"] for b in brani]) if 1 < len(brani) <= 200 else None
+        if not numeri:
+            return brani, None
+        ordine = sorted(range(len(brani)), key=lambda i: numeri[i])
+        return [brani[i] for i in ordine], [numeri.count(k) for k in sorted(set(numeri))]
+
+    def proponi_dischi(self):
+        brani, trovati = self._brani()
+        voci = [UN_DISCO]
+        for k in (2, 3, 4):
+            if len(brani) >= k:
+                voci.append(testo_dischi(dividi(len(brani), k)))
+        if trovati and testo_dischi(trovati) not in voci:
+            voci.append(testo_dischi(trovati))
+        self.c_dischi.configure(values=voci)
+        self.dischi.set(testo_dischi(trovati) if trovati else UN_DISCO)
 
     def _rimanda(self):
         if self._job:
@@ -1033,12 +1094,12 @@ class Stampa:
 
     def crea(self):
         app = self.app
-        ids = self.sel if self.ambito.get() == "sel" else list(app.tree.get_children())
-        brani = [dict(app.dati[i]) for i in ids if not app.dati[i]["stato"].startswith("errore")]
+        brani, _ = self._brani()
         if not brani:
             messagebox.showwarning("Stampa", "Nessun brano da stampare.", parent=self.w)
             return
         try:
+            dischi = leggi_dischi(self.dischi.get(), len(brani))
             fr = None if self.formato.get() == "bordero" else self.fronte()
         except Exception as e:
             messagebox.showwarning("Stampa", str(e), parent=self.w)
@@ -1054,7 +1115,7 @@ class Stampa:
             return
         try:
             stampa.crea(self.formato.get(), brani, pdf, fr, titolo, self.sotto.get().strip(),
-                        testo_disco=self.fonte.get() != "auto")
+                        testo_disco=self.fonte.get() != "auto", dischi=dischi)
         except Exception as e:
             messagebox.showerror("Stampa", "Impossibile creare il PDF:\n%s" % e, parent=self.w)
             return
