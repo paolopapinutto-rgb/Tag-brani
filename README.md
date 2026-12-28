@@ -1,7 +1,7 @@
 # Tag Brani
 
 Programma per file audio (mp3, flac, wav, aiff, m4a, ogg, opus, wma):
-BPM automatico, genere, artista/titolo, copertine nei file (anche da Discogs) e stampa di copertine CD/DVD e borderò.
+BPM automatico, genere, artista/titolo, copertine nei file (anche da Discogs) e stampa di copertine CD/DVD e borderò(no autori).
 
 ## Scarica
 
