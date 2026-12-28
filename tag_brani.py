@@ -122,6 +122,50 @@ def leggi_tag(percorso):
             val("bpm", "BPM"), val("genre", "GENRE"))
 
 
+def _disco_nei_tag(percorso):
+    """Ritorna (album, numero del disco) letti dai tag; numero 0 se manca."""
+    import re
+    try:
+        t = mutagen.File(percorso).tags
+    except Exception:
+        return "", 0
+    def val(*chiavi):
+        for k in chiavi:
+            try:
+                v = t.get(k)
+            except Exception:
+                v = None
+            v = getattr(v, "text", v)
+            while isinstance(v, (list, tuple)):     # MP4: [(disco, totale)]
+                v = v[0] if v else None
+            if v is not None and str(v).strip():
+                return str(v).strip()
+        return ""
+    if t is None:
+        return "", 0
+    m = re.match(r"\d+", val("TPOS", "disk", "WM/PartOfSet", "discnumber"))
+    return val("TALB", "\xa9alb", "WM/AlbumTitle", "album").lower(), int(m.group()) if m else 0
+
+
+def numeri_disco(percorsi):
+    """Numero del disco di ogni brano se e' un album in piu' CD, altrimenti None.
+    Guarda le sottocartelle (CD1, CD 2, Disco 2...) e poi i tag. I tag valgono solo se
+    l'album e' lo stesso per tutti: in una compilation i numeri vengono da dischi diversi."""
+    import re
+    def valido(numeri):
+        return numeri if all(numeri) and len(set(numeri)) > 1 else None
+    cartelle = [os.path.split(os.path.dirname(p)) for p in percorsi]
+    if len({c[0] for c in cartelle}) == 1:
+        trovati = [re.search(r"(?:^|[\W_])(?:cd|dis[ck]o?)[\s._-]*0*(\d{1,2})(?!\d)", c[1], re.I) for c in cartelle]
+        numeri = valido([int(m.group(1)) if m else 0 for m in trovati])
+        if numeri:
+            return numeri
+    tag = [_disco_nei_tag(p) for p in percorsi]
+    if len({album for album, _ in tag}) == 1 and tag[0][0]:
+        return valido([n for _, n in tag])
+    return None
+
+
 def scrivi_tag(percorso, bpm, genere, artista=None, titolo=None):
     """Scrive solo i campi passati (vuoto/None = non toccare)."""
     from mutagen.id3 import TPE1, TIT2

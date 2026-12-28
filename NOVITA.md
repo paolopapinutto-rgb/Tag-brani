@@ -1,5 +1,11 @@
 # Novità di Tag Brani
 
+## 1.1.0
+
+- **Album con più CD**: copertine e borderò elencano CD1, CD2 e così via, ognuno con la sua numerazione da 1 e la sua durata. I CD vengono riconosciuti dalle sottocartelle (CD1, CD2…) o dai tag, oppure si scrive quanti brani ci sono in ognuno nella finestra Stampa.
+- **Etichette del disco**: con più CD esce un'etichetta per ogni disco, col suo numero.
+- **Titoli lunghi**: nella scaletta vengono tagliati solo quando manca davvero lo spazio.
+
 ## 1.0.0
 
 Prima versione stabile.

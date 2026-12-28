@@ -41,9 +41,10 @@ def mmss(sec):
     return "%d:%02d" % (sec // 60, sec % 60)
 
 
-def crea_bordero(brani, pdf, titolo="Borderò", sottotitolo=""):
+def crea_bordero(brani, pdf, titolo="Borderò", sottotitolo="", dischi=None):
     """brani: lista di dict con chiavi percorso, titolo, artista, bpm, genere
-    (autore e durata vengono letti dal file se mancano)."""
+    (autore e durata vengono letti dal file se mancano).
+    dischi: quanti brani ha ogni CD, es. [11, 11]; None = un solo disco."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -62,15 +63,31 @@ def crea_bordero(brani, pdf, titolo="Borderò", sottotitolo=""):
 
     righe = [["N°", "Titolo", "Artista", "Autore", "Durata", "BPM", "Genere"]]
     totale = 0
-    for n, b in enumerate(brani, 1):
+    teste = {}       # riga della tabella -> [numero disco, brani, durata]
+    inizi, primo = {}, 0
+    for num, quanti in enumerate(dischi if dischi and len(dischi) > 1 else [], 1):
+        inizi[primo] = (num, quanti)
+        primo += quanti
+    n = 0
+    for i, b in enumerate(brani):
+        if i in inizi:       # ogni disco ha la sua intestazione e riparte da 1
+            n = 0
+            testa = teste[len(righe)] = [*inizi[i], 0]
+            righe.append([""] * 7)
+        n += 1
         autore, durata = b.get("autore"), b.get("durata")
         if autore is None or durata is None:
             a2, d2 = info_extra(b["percorso"])
             autore = a2 if autore is None else autore
             durata = d2 if durata is None else durata
         totale += durata or 0
+        if teste:
+            testa[2] += durata or 0
         righe.append([str(n), Paragraph(esc(b.get("titolo")), st_cel_b), Paragraph(esc(b.get("artista")), st_cel),
                       Paragraph(esc(autore), st_cel), mmss(durata), esc(b.get("bpm")), Paragraph(esc(b.get("genere")), st_cel)])
+
+    for r, (num, quanti, sec) in teste.items():
+        righe[r][0] = "CD%d  ·  %d brani  ·  %s" % (num, quanti, mmss(sec))
 
     larg = [9 * mm, 52 * mm, 38 * mm, 32 * mm, 14 * mm, 11 * mm, 24 * mm]
     tab = Table(righe, colWidths=larg, repeatRows=1)
@@ -89,10 +106,15 @@ def crea_bordero(brani, pdf, titolo="Borderò", sottotitolo=""):
     ]
     for i in range(2, len(righe), 2):
         stile.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#f5f3fc")))
+    for r in teste:
+        stile += [("SPAN", (0, r), (-1, r)), ("ALIGN", (0, r), (-1, r), "LEFT"),
+                  ("FONT", (0, r), (-1, r), "Helvetica-Bold", 10), ("TEXTCOLOR", (0, r), (-1, r), viola),
+                  ("BACKGROUND", (0, r), (-1, r), colors.HexColor("#e6defa")), ("NOSPLIT", (0, r), (0, r + 1))]
     tab.setStyle(TableStyle(stile))
 
     oggi = datetime.date.today().strftime("%d/%m/%Y")
-    info = "%d brani · durata totale %s · %s" % (len(brani), mmss(totale), oggi)
+    quanti = "%d CD" % len(teste) if teste else "%d brani" % len(brani)
+    info = "%s · durata totale %s · %s" % (quanti, mmss(totale), oggi)
     if sottotitolo:
         info = esc(sottotitolo) + " · " + info
 
