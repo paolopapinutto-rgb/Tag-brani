@@ -477,7 +477,7 @@ class App:
                         variable=modo, value="auto", command=lambda: aggiorna()).pack(anchor="w", pady=(10, 0))
         ttk.Radiobutton(sx, text="Un'immagine mia (uguale per tutti)",
                         variable=modo, value="img", command=lambda: aggiorna()).pack(anchor="w", pady=(6, 0))
-        ttk.Radiobutton(sx, text="Cerca online (Discogs) e scelgo io, brano per brano",
+        ttk.Radiobutton(sx, text="Cerca online (Discogs): una per tutti o brano per brano",
                         variable=modo, value="online", command=lambda: aggiorna()).pack(anchor="w", pady=(6, 0))
         rimg = ttk.Frame(sx, style="Card.TFrame")
         rimg.pack(fill="x", pady=(6, 0), padx=(24, 0))
@@ -526,7 +526,7 @@ class App:
                     prev.configure(image="", text="Scegli un'immagine", fg=MUTO, width=34, height=16)
                     return
                 if modo.get() == "online":
-                    prev.configure(image="", text="Le copertine trovate\nti verranno mostrate\nper ogni brano",
+                    prev.configure(image="", text="Scegli tra le copertine trovate:\npuoi metterne una su tutti i brani\no una diversa per ognuno",
                                    fg=MUTO, width=34, height=16)
                     return
                 im = Image.open(io.BytesIO(immagine(ids[0]))).resize((300, 300))
@@ -560,6 +560,7 @@ class App:
         w.grab_set()
 
     def _copertina_bg(self, iids, immagine):
+        fatti = errori = 0
         for n, iid in enumerate(iids, 1):
             if self.stop.is_set():
                 break
@@ -567,14 +568,16 @@ class App:
             self.coda.put(("stato", "Copertina %d di %d: %s" % (n, len(iids), d["file"])))
             try:
                 copertina.inserisci(d["percorso"], immagine(iid))
+                fatti += 1
                 if not self._cambiato(d):
                     d["stato"] = "copertina ✓"
             except Exception as e:
+                errori += 1
                 d["stato"] = "errore: %s" % str(e)[:60]
             self.cache_cov.pop(iid, None)
             self.coda.put(("riga", iid, d))
             self.coda.put(("prog", n))
-        self.coda.put(("fine", "copertina"))
+        self.coda.put(("fine", "copertina", fatti, errori))
 
     def finestra_stampa(self):
         Stampa(self)
@@ -820,7 +823,11 @@ class App:
                         self.stato.set("Analisi finita. %d brani con modifiche da scrivere: controllali e poi "
                                        "premi “Scrivi tag sui file”." % mod)
                     elif msg[1] == "copertina":
-                        self.stato.set("Fatto! Copertine inserite nei file.")
+                        esito = "Copertina inserita in %d brani." % msg[2] if msg[2] != 1 else \
+                            "Copertina inserita in 1 brano."
+                        if msg[3]:
+                            esito += " Non riuscita in %d: guarda la colonna Stato." % msg[3]
+                        self.stato.set(esito)
                     else:
                         self.stato.set("Fatto! Tag salvati nei file.")
         except queue.Empty:
@@ -1125,12 +1132,13 @@ class Stampa:
 
 
 class SceltaOnline:
-    """Finestra: per ogni brano mostra le copertine trovate online e fa scegliere."""
+    """Finestra: mostra le copertine trovate online; quella scelta va su tutti i brani o solo su uno."""
     COL = 4
     LATO_T = 170
 
     def __init__(self, app, ids):
         self.app, self.ids, self.pos = app, ids, 0
+        self.fatti = set()   # brani che hanno gia' ricevuto una copertina scelta da soli
         self.cfg = cerca_copertine.carica_config()
         self.coda = queue.Queue()
         self.scelta = None
@@ -1185,12 +1193,28 @@ class SceltaOnline:
         bt.pack(fill="x", pady=(8, 0))
         ttk.Button(bt, text="Chiudi", command=self.chiudi).pack(side="right")
         ttk.Button(bt, text="Salta brano", command=self.prossimo).pack(side="right", padx=(0, 10))
-        self.b_usa = ttk.Button(bt, text="✔  Usa questa copertina", style="Accento.TButton",
-                                command=self.usa, state="disabled")
-        self.b_usa.pack(side="right", padx=(0, 10))
+        self.b_usa = ttk.Button(bt, text="Solo su questo brano", command=self.usa, state="disabled")
+        self.b_tutti = ttk.Button(bt, text="", style="Accento.TButton", command=self.usa_tutti, state="disabled")
+        if len(ids) > 1:
+            self.b_usa.pack(side="right", padx=(0, 10))
+            self.b_tutti.pack(side="right", padx=(0, 10))
+        else:
+            self.b_usa.configure(text="✔  Usa questa copertina", style="Accento.TButton")
+            self.b_usa.pack(side="right", padx=(0, 10))
         w.protocol("WM_DELETE_WINDOW", self.chiudi)
         self.mostra_brano()
+        w.update_idletasks()
+        w.grab_set()   # la lista dei brani non deve cambiare mentre si sceglie
         self.w.after(100, self.leggi)
+
+    def _pulsanti(self, attivi):
+        st = "normal" if attivi else "disabled"
+        self.b_usa.configure(state=st)
+        self.b_tutti.configure(state=st)
+
+    def _rimasti(self):
+        """Tutti i brani, anche quelli saltati, tranne quelli con una copertina scelta apposta."""
+        return [i for i in self.ids if i not in self.fatti]
 
     def chiudi(self):
         self.canvas.unbind_all("<MouseWheel>")
@@ -1208,6 +1232,9 @@ class SceltaOnline:
             return
         d = self.app.dati[self.ids[self.pos]]
         self.lab.configure(text="Brano %d di %d:  %s" % (self.pos + 1, len(self.ids), d["file"]))
+        n = len(self._rimasti())
+        self.b_tutti.configure(text=("✔  Applica a tutti i %d brani" if not self.fatti
+                                     else "✔  Applica agli altri (%d)") % n)
         self.v_art.set(d["artista"])
         self.v_tit.set(d["titolo"])
         self.cerca()
@@ -1218,7 +1245,7 @@ class SceltaOnline:
         for c in self.interno.winfo_children():
             c.destroy()
         self.celle, self.scelta = [], None
-        self.b_usa.configure(state="disabled")
+        self._pulsanti(False)
         self.stato.configure(text="Cerco copertine…")
         art, tit, tok = self.v_art.get().strip(), self.v_tit.get().strip(), self.v_tok.get().strip()
 
@@ -1262,11 +1289,15 @@ class SceltaOnline:
                     self.app.dati[m[2]]["stato"] = "copertina ✓" if not self.app._cambiato(
                         self.app.dati[m[2]]) else self.app.dati[m[2]]["stato"]
                     self.app._disegna(m[2])
+                    self.fatti.add(m[2])
                     self.pos += 1
                     self.mostra_brano()
+                elif m[0] == "tutti":
+                    self._applica_tutti(m[2])
+                    return
                 elif m[0] == "errore":
                     self.stato.configure(text="Errore: " + m[2])
-                    self.b_usa.configure(state="normal")
+                    self._pulsanti(True)
         except queue.Empty:
             pass
         self.w.after(100, self.leggi)
@@ -1312,13 +1343,13 @@ class SceltaOnline:
         for j, (c, _) in enumerate(self.celle):
             c.configure(highlightbackground=ACCENTO if j == k else PANEL)
         self.scelta = k
-        self.b_usa.configure(state="normal")
+        self._pulsanti(True)
 
     def usa(self):
         if self.scelta is None:
             return
         r, iid, gen = self.trovate[self.scelta], self.ids[self.pos], self.gen
-        self.b_usa.configure(state="disabled")
+        self._pulsanti(False)
         self.stato.configure(text="Scarico e inserisco la copertina…")
 
         def lavoro():
@@ -1330,6 +1361,29 @@ class SceltaOnline:
             except Exception as e:
                 self.coda.put(("errore", gen, str(e)[:80]))
         threading.Thread(target=lavoro, daemon=True).start()
+
+    def usa_tutti(self):
+        if self.scelta is None:
+            return
+        r, gen = self.trovate[self.scelta], self.gen
+        self._pulsanti(False)
+        self.stato.configure(text="Scarico la copertina…")
+
+        def lavoro():
+            try:
+                self.coda.put(("tutti", gen, copertina.da_bytes(cerca_copertine.scarica(r["url"]))))
+            except Exception as e:
+                self.coda.put(("errore", gen, cerca_copertine.spiega_errore(e)))
+        threading.Thread(target=lavoro, daemon=True).start()
+
+    def _applica_tutti(self, jpeg):
+        """Chiude la finestra e inserisce la stessa immagine, con avanzamento nella finestra principale."""
+        app, ids = self.app, self._rimasti()
+        self.chiudi()
+        app.prog.configure(maximum=len(ids), value=0)
+        app.stop.clear()
+        app._occupato(True)
+        threading.Thread(target=app._copertina_bg, args=(ids, lambda iid: jpeg), daemon=True).start()
 
     def prossimo(self):
         self.pos += 1

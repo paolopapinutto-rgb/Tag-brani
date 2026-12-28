@@ -1,5 +1,10 @@
 # Novità di Tag Brani
 
+## 1.2.0
+
+- **Una copertina per tutti i brani**: cerchi la copertina online, la scegli una volta e con “Applica a tutti” va su tutto l'album. Resta la scelta brano per brano.
+- **Esito più chiaro**: alla fine il programma dice in quanti brani la copertina è stata inserita e in quanti no.
+
 ## 1.1.0
 
 - **Album con più CD**: copertine e borderò elencano CD1, CD2 e così via, ognuno con la sua numerazione da 1 e la sua durata. I CD vengono riconosciuti dalle sottocartelle (CD1, CD2…) o dai tag, oppure si scrive quanti brani ci sono in ognuno nella finestra Stampa.
